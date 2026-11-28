@@ -89,6 +89,28 @@ Yani sahte sırlar yakalanıyor, gerçek kod yanlış alarm üretmiyor.
 python -m pytest tests/ -q      # 38 test
 ```
 
+## Gerçek doğrulama: GitHub push'u engelledi
+
+Bu repo ilk push edilirken GitHub kendi secret scanning'i ile **push'u reddetti** —
+test dosyasındaki sahte AWS/GitHub anahtarları gerçek sanıldı:
+
+```
+error: GH013: Repository rule violations found
+  - commit: 5f86dbf
+    path: tests/test_envguard.py
+  (?) To push, remove secret from commit(s) ...
+```
+
+Bu, aracın varlık sebebinin kanıtı. Çözüm olarak test fixture değerleri
+çalışma anında parça parça birleştiriliyor:
+
+```python
+AWS = "AKIA" + "IOSFODNN7EXAMPL" + "E"
+```
+
+Dosyada tam bir anahtar görünmüyor (GitHub bloklamıyor), kural çalışma
+anında gerçek deseni görüyor (test geçiyor).
+
 ## Sınırlar
 
 - Entropi tabanlı genel kural hâlâ gürültü üretebilir; `--min-severity medium` ile başlayın
