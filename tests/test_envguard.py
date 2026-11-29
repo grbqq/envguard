@@ -167,3 +167,189 @@ def test_cli_rules(capsys):
     from envguard.cli import main
     assert main(["rules"]) == 0
     assert "aws_access_key" in capsys.readouterr().out
+
+
+# ---- .envguardignore -------------------------------------------------------
+def test_ignore_parse_formats():
+    from envguard.ignore import parse
+    spec = parse("""
+# yorum
+tests/fixtures/*.env
+config/settings.py:12
+rule:generic_secret
+pattern:AKIA****************
+""")
+    kinds = [(e.kind, e.value) for e in spec.entries]
+    assert ("file", "tests/fixtures/*.env") in kinds
+    assert ("line", "12") in kinds
+    assert ("rule", "generic_secret") in kinds
+    assert ("pattern", "AKIA****************") in kinds
+
+
+def test_ignore_line_entry_has_file_glob():
+    from envguard.ignore import parse
+    spec = parse("config/settings.py:12")
+    e = spec.entries[0]
+    assert e.kind == "line" and e.value == "12" and e.file_glob == "config/settings.py"
+
+
+def test_ignore_empty_and_missing(tmp_path):
+    from envguard.ignore import load, parse
+    assert not parse("")
+    assert not load(str(tmp_path / "yok.envguardignore"))
+
+
+def test_ignore_suppresses_file_glob(tmp_path):
+    from envguard.ignore import parse
+    f = tmp_path / "fixture.env"
+    f.write_text("AWS_ACCESS_KEY_ID=" + AWS + "\n")
+    from envguard.scanner import scan
+    clean = scan([str(tmp_path)])
+    assert clean.findings
+    muted = scan([str(tmp_path)], ignore=parse(str(f) + "*"))
+    assert not muted.findings
+    assert muted.suppressed
+
+
+def test_ignore_suppresses_rule_id(tmp_path):
+    from envguard.ignore import parse
+    f = tmp_path / "a.env"
+    f.write_text("AWS_ACCESS_KEY_ID=" + AWS + "\n")
+    from envguard.scanner import scan
+    muted = scan([str(tmp_path)], ignore=parse("rule:aws_access_key"))
+    assert not muted.findings and muted.suppressed
+    assert all(x.rule_id == "aws_access_key" for x in muted.suppressed)
+
+
+def test_ignore_line_specific(tmp_path):
+    from envguard.ignore import parse
+    f = tmp_path / "multi.env"
+    f.write_text("AWS_ACCESS_KEY_ID=" + AWS + "\nAWS_ACCESS_KEY_ID=" + AWS + "\n")
+    from envguard.scanner import scan
+    spec = parse(f"{f}:1")
+    res = scan([str(tmp_path)], ignore=spec)
+    assert len(res.suppressed) == 1
+    assert len(res.findings) == 1
+    assert res.suppressed[0].line == 1
+
+
+def test_ignore_pattern_matches_masked_value(tmp_path):
+    from envguard.ignore import parse
+    f = tmp_path / "p.env"
+    f.write_text("AWS_ACCESS_KEY_ID=" + AWS + "\n")
+    from envguard.scanner import scan
+    masked = scan([str(tmp_path)]).findings[0].masked
+    res = scan([str(tmp_path)], ignore=parse("pattern:" + masked))
+    assert not res.findings and res.suppressed
+
+
+def test_scan_summary_reports_suppressed(tmp_path):
+    from envguard.ignore import parse
+    f = tmp_path / "a.env"
+    f.write_text("AWS_ACCESS_KEY_ID=" + AWS + "\n")
+    from envguard.scanner import scan
+    res = scan([str(tmp_path)], ignore=parse("rule:aws_access_key"))
+    assert res.summary["suppressed"] == 1
+    assert res.summary["findings"] == 0
+
+
+def test_cli_ignore_file(tmp_path, capsys):
+    from envguard.cli import main
+    f = tmp_path / "a.env"
+    f.write_text("AWS_ACCESS_KEY_ID=" + AWS + "\n")
+    ig = tmp_path / ".envguardignore"
+    ig.write_text("rule:aws_access_key\n")
+    code = main(["scan", "--path", str(tmp_path), "--ignore-file", str(ig),
+                 "--no-color"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "susturuldu" in out
+
+
+def test_cli_no_ignore(tmp_path, capsys):
+    from envguard.cli import main
+    f = tmp_path / "a.env"
+    f.write_text("AWS_ACCESS_KEY_ID=" + AWS + "\n")
+    ig = tmp_path / ".envguardignore"
+    ig.write_text("rule:aws_access_key\n")
+    code = main(["scan", "--path", str(tmp_path), "--ignore-file", str(ig),
+                 "--no-ignore", "--no-color", "--fail-on", "high"])
+    assert code == 1        # susturma kapalı -> bulgu var
+
+
+# ---- yalnızca sahnelenmiş dosyalar (--staged) -----------------------------
+def _git(cwd, *args):
+    import subprocess
+    return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True,
+                          text=True, check=True)
+
+
+def _have_git() -> bool:
+    import shutil
+    return shutil.which("git") is not None
+
+
+def test_staged_files_lists_only_index(tmp_path):
+    if not _have_git():
+        pytest.skip("git yok")
+    from envguard.cli import _staged_files
+    import os
+    _git(tmp_path, "init")
+    _git(tmp_path, "config", "user.email", "t@t.t")
+    _git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "committed.env").write_text("a=1\n")
+    _git(tmp_path, "add", "committed.env")
+    _git(tmp_path, "commit", "-m", "init")
+    (tmp_path / "staged.env").write_text("b=2\n")
+    _git(tmp_path, "add", "staged.env")
+    cwd = os.getcwd()
+    try:
+        os.chdir(tmp_path)
+        files = _staged_files()
+    finally:
+        os.chdir(cwd)
+    assert files == ["staged.env"]
+
+
+def test_scan_staged_only_reports_index(tmp_path, capsys):
+    if not _have_git():
+        pytest.skip("git yok")
+    import os
+    from envguard.cli import main
+    _git(tmp_path, "init")
+    _git(tmp_path, "config", "user.email", "t@t.t")
+    _git(tmp_path, "config", "user.name", "t")
+    # commit'lenmiş dosyada sır var ama sahnelenmemiş -> raporlanmamalı
+    (tmp_path / "old.env").write_text("AWS_ACCESS_KEY_ID=" + AWS + "\n")
+    _git(tmp_path, "add", "old.env")
+    _git(tmp_path, "commit", "-m", "init")
+    # sahnelenen dosya temiz
+    (tmp_path / "new.env").write_text("region=eu\n")
+    _git(tmp_path, "add", "new.env")
+    cwd = os.getcwd()
+    try:
+        os.chdir(tmp_path)
+        code = main(["scan", "--staged", "--no-color", "--no-ignore",
+                     "--fail-on", "high"])
+        out = capsys.readouterr().out
+    finally:
+        os.chdir(cwd)
+    assert code == 0
+    assert "sır bulunamadı" in out or "0 bulgu" in out
+
+
+def test_install_hook_uses_staged(tmp_path):
+    if not _have_git():
+        pytest.skip("git yok")
+    import os
+    from envguard.cli import main
+    _git(tmp_path, "init")
+    cwd = os.getcwd()
+    try:
+        os.chdir(tmp_path)
+        assert main(["install-hook"]) == 0
+        hook = (tmp_path / ".git" / "hooks" / "pre-commit").read_text()
+    finally:
+        os.chdir(cwd)
+    assert "--staged" in hook
+    assert "--path ." not in hook

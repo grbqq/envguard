@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "envguard"
+version = "1.0.0"
+description = "Catch secrets in .env and config files before they reach a commit — with entropy, reasons, masking and a suppression file."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Naim Taşlı" }]
+keywords = ["secrets", "secret-scanning", "pre-commit", "devsecops", "env", "credentials", "security", "cli"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Security",
+  "Environment :: Console",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+envguard = "envguard.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/grbqq/envguard"
+Issues = "https://github.com/grbqq/envguard/issues"
+
+[tool.setuptools]
+packages = ["envguard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,47 +1,77 @@
 # envguard
 
-**.env ve yapılandırma dosyalarında sır sızıntısı tarayıcı.**
+**Catch secrets in `.env` and config files before they reach a commit — with a reason, a masked value, entropy, and a way to silence the false positives you have reviewed.**
 
-API anahtarı, token, parola ve özel anahtarları commit'ten **önce** yakalar.
-Her bulguya gerekçe + maskelenmiş değer + entropi verir; örnek/placeholder
-değerleri yanlış pozitif üretmemek için eler.
+[![CI](https://github.com/grbqq/envguard/actions/workflows/ci.yml/badge.svg)](https://github.com/grbqq/envguard/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%20%7C%203.11%20%7C%203.12-blue.svg)](pyproject.toml)
 
-## Neden
+Türkçe: [README.tr.md](README.tr.md)
 
-Git geçmişine giren bir AWS anahtarı, repoyu public yaptığın anda dünyaya açılır.
-Silmek yetmez — geçmişte kalır. Doğru çözüm **commit etmemek**.
+## Why?
 
-## Kurulum
+An AWS key that reaches git history is public the moment the repository is.
+Deleting it later does not help: the commit still holds it. The only good moment
+to catch a secret is **before the commit exists**.
 
-```bash
-git clone https://github.com/grbqq/envguard.git
-cd envguard
-python -m envguard.cli install-hook    # pre-commit hook kur
+This repository is its own proof. When it was first pushed, GitHub refused it:
+
+```
+error: GH013: Repository rule violations found
+  - commit: 5f86dbf
+    path: tests/test_envguard.py
+  (?) To push, remove secret from commit(s) ...
 ```
 
-## Kullanım
+GitHub's secret scanning mistook the fake AWS/GitHub test keys for real ones.
+That is exactly the failure envguard is built to prevent — with one difference:
+envguard runs on your machine, before anything leaves it.
+
+### Before / after
+
+| Without envguard | With envguard |
+|---|---|
+| Secret committed, pushed, leaked | Commit blocked locally, secret never leaves the laptop |
+| `grep -r "AKIA"` and a lot of hope | 21 rules, entropy scoring, placeholder/noise filtering |
+| Scan everything on every commit (slow) | Hook scans **only staged files** (`git diff --cached`) |
+| Noisy tool you end up disabling | `.envguardignore` silences reviewed false positives — and still reports the count |
+
+## Quick start
 
 ```bash
-# mevcut dizini tara
-python -m envguard.cli scan
-
-# belirli yolları tara, yalnızca yüksek önemdekileri göster
-python -m envguard.cli scan --path src .env --min-severity high
-
-# test/örnek dosyalarını dışla
-python -m envguard.cli scan --exclude "tests/*" "*.lock"
-
-# CI: high bulunursa çıkış kodu 1
-python -m envguard.cli scan --fail-on high
-
-# makine okunur çıktı
-python -m envguard.cli scan --json
-
-# kuralları listele
-python -m envguard.cli rules
+pip install .
+envguard install-hook          # pre-commit hook: scans staged files only
+envguard scan --fail-on high   # or run on demand / in CI
 ```
 
-## Çıktı örneği
+`python -m envguard.cli ...` keeps working exactly the same.
+
+## Usage
+
+```bash
+# scan the current directory
+envguard scan
+
+# specific paths, only high severity
+envguard scan --path src .env --min-severity high
+
+# exclude test/example files
+envguard scan --exclude "tests/*" "*.lock"
+
+# CI: exit code 1 if any high finding
+envguard scan --fail-on high
+
+# machine-readable
+envguard scan --json
+
+# only files staged in git (what the pre-commit hook does)
+envguard scan --staged
+
+# list the rules
+envguard rules
+```
+
+### Output
 
 ```
 [HIGH  ] src/config.py:12  AWS Access Key ID
@@ -51,73 +81,133 @@ python -m envguard.cli rules
 1 bulgu · 234 dosya tarandı · 2 dosya atlandı
 ```
 
-## Kurallar (28 desen)
+Values are **always masked** — the tool cannot become the leak it prevents.
 
-| Grup | Örnekler |
+## The pre-commit hook scans only staged files
+
+Earlier versions ran `scan --path .` from the hook, which scanned the whole
+working tree on every commit: slow, and it reported files you were not about to
+commit.
+
+The hook now runs:
+
+```bash
+python -m envguard.cli scan --staged --fail-on high
+```
+
+`--staged` resolves the file list with
+`git diff --cached --name-only --diff-filter=ACM`, so:
+
+- only files in the index are scanned;
+- deleted files are ignored (`--diff-filter=ACM` keeps added/copied/modified);
+- an empty index exits `0` without scanning anything.
+
+Verified end to end: with a secret staged, the hook prints the finding and the
+commit is refused (HEAD unchanged).
+
+## Suppressing reviewed false positives: `.envguardignore`
+
+Create `.envguardignore` in the repository root (or pass `--ignore-file`):
+
+```gitignore
+# test fixtures contain fake keys on purpose
+tests/fixtures/*.env
+
+# one specific line
+config/settings.py:12
+
+# a rule that is irrelevant for this project
+rule:generic_secret
+
+# a masked value you have reviewed
+pattern:AKIA****************
+```
+
+Rules:
+
+| Line | Silences |
 |---|---|
-| Bulut / API | AWS Access & Secret, GitHub (klasik + fine-grained PAT), GitLab, Slack, Stripe, OpenAI, Anthropic, Google, SendGrid, Twilio, npm, PyPI |
-| Anahtar | Özel anahtarlar (RSA/EC/OpenSSH/DSA/PGP), JWT |
-| Bağlantı | Parola içeren DB URL'leri, basic-auth URL'leri |
-| Genel | Yüksek entropili `api_key=`, `password=`, `secret=` atamaları |
+| `path/glob` | every finding in matching files (path or basename) |
+| `path/file.py:12` | only findings on that line |
+| `rule:<id or name>` | every finding from that rule |
+| `pattern:<glob>` | findings whose **masked** value matches |
 
-## Yanlış pozitifi azaltma
+Suppressed findings are **not discarded**: they are counted and reported.
 
-- **Placeholder filtresi**: `changeme`, `xxxx`, `${TOKEN}`, `<your_key>` gibi değerler atlanır
-- **Gürültü anahtarı filtresi**: `password_min_length`, `token_url` gibi alan adları atlanır
-- **Entropi eşiği**: genel sır kuralı yalnızca rastgele görünümlü değerlerde tetiklenir
-- **Maskeleme**: değerin tamamı asla yazdırılmaz (log'lara sızmasın)
+```
+temiz: 2 dosya tarandı, sır bulunamadı
+1 bulgu .envguardignore ile susturuldu (.envguardignore)
+```
 
-## Gerçek dünya testi
+`--no-ignore` disables the file entirely (useful when auditing why something was
+silenced).
 
-Bu araç 7.365 dosyalık bir çalışma alanında çalıştırıldı:
+## Rules (21)
+
+| Group | Examples |
+|---|---|
+| Cloud / API | AWS Access & Secret, GitHub (classic + fine-grained PAT), GitLab, Slack, Stripe, OpenAI, Anthropic, Google, SendGrid, Twilio, npm, PyPI |
+| Keys | private keys (RSA/EC/OpenSSH/DSA/PGP), JWT |
+| Connection | database URLs with passwords, basic-auth URLs |
+| Generic | high-entropy `api_key=`, `password=`, `secret=` assignments |
+
+14 high severity, 7 medium.
+
+## Reducing false positives
+
+- **Placeholder filter**: `changeme`, `xxxx`, `${TOKEN}`, `<your_key>` are skipped
+- **Noise-key filter**: field names like `password_min_length`, `token_url` are skipped
+- **Entropy threshold**: the generic rule only fires on random-looking values
+- **Masking**: the full value is never printed
+
+## Real-world check
+
+Run over a 7 365-file workspace:
 
 ```
 41 bulgu · 7.365 dosya tarandı · 0 hata
 ```
 
-Test fixture'ları dışlandığında (`--exclude "*/tests/*" --min-severity high`):
+With test fixtures excluded (`--exclude "*/tests/*" --min-severity high`):
 
 ```
 temiz: 6.571 dosya tarandı, sır bulunamadı
 ```
 
-Yani sahte sırlar yakalanıyor, gerçek kod yanlış alarm üretmiyor.
+Fake secrets are still caught; real code produces no alarms.
 
-## Test
+Scanning this repository itself (without the test fixtures):
+
+```
+temiz: 11 dosya tarandı, sır bulunamadı
+```
+
+## Tests
 
 ```bash
-python -m pytest tests/ -q      # 38 test
+python -m pytest tests/ -q      # 51 tests
 ```
 
-## Gerçek doğrulama: GitHub push'u engelledi
+Covers rule matching, entropy, masking, placeholder/noise filtering, the CLI,
+`.envguardignore` parsing and suppression, `--staged` behaviour in a real
+temporary git repository, and the generated hook content.
 
-Bu repo ilk push edilirken GitHub kendi secret scanning'i ile **push'u reddetti** —
-test dosyasındaki sahte AWS/GitHub anahtarları gerçek sanıldı:
+> Test fixtures build fake keys from fragments at runtime
+> (`"AKIA" + "IOSFODNN7EXAMPL" + "E"`). The full key never appears in the source,
+> so GitHub's secret scanning does not block pushes — while the rule still sees a
+> real pattern at run time. Keep this approach when adding tests.
 
-```
-error: GH013: Repository rule violations found
-  - commit: 5f86dbf
-    path: tests/test_envguard.py
-  (?) To push, remove secret from commit(s) ...
-```
+## Limitations
 
-Bu, aracın varlık sebebinin kanıtı. Çözüm olarak test fixture değerleri
-çalışma anında parça parça birleştiriliyor:
+- The entropy-based generic rule can still be noisy; start with `--min-severity medium`
+- It does **not** scan git history, only the working tree / index (for history use
+  `git log -p` plus a filter, or a dedicated history scanner)
+- Binary files are skipped
+- Files larger than 2 MB are skipped
+- `.envguardignore` matches on paths and masked values, not on file contents
+- The hook runs whatever `python` is first on `PATH`; in virtualenv-heavy setups
+  install envguard into the same environment your commits use
 
-```python
-AWS = "AKIA" + "IOSFODNN7EXAMPL" + "E"
-```
-
-Dosyada tam bir anahtar görünmüyor (GitHub bloklamıyor), kural çalışma
-anında gerçek deseni görüyor (test geçiyor).
-
-## Sınırlar
-
-- Entropi tabanlı genel kural hâlâ gürültü üretebilir; `--min-severity medium` ile başlayın
-- Git **geçmişini** taramaz, yalnızca çalışma ağacını (geçmiş için `git log -p` + filtre gerekir)
-- İkili dosyalar atlanır
-- 2 MB üstü dosyalar atlanır
-
-## Lisans
+## License
 
 MIT

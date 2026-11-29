@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator, List, Optional, Sequence
 
+from .ignore import IgnoreSpec, apply as apply_ignore
 from .rules import NOISE_KEYS, RULES, Rule, is_placeholder, mask, shannon_entropy
 
 #: Taranmayacak dizinler
@@ -49,6 +50,7 @@ class Finding:
 @dataclass
 class ScanResult:
     findings: List[Finding] = field(default_factory=list)
+    suppressed: List[Finding] = field(default_factory=list)
     files_scanned: int = 0
     files_skipped: int = 0
     errors: List[str] = field(default_factory=list)
@@ -60,6 +62,7 @@ class ScanResult:
             by_sev[f.severity] = by_sev.get(f.severity, 0) + 1
         return {
             "findings": len(self.findings),
+            "suppressed": len(self.suppressed),
             "by_severity": by_sev,
             "files_scanned": self.files_scanned,
             "files_skipped": self.files_skipped,
@@ -142,8 +145,13 @@ def _excluded(path: Path, patterns: Sequence[str]) -> bool:
 
 
 def scan(paths: Iterable[str], rules: Sequence[Rule] = tuple(RULES),
-         exclude: Sequence[str] = ()) -> ScanResult:
-    """Verilen yolları tarar."""
+         exclude: Sequence[str] = (),
+         ignore: Optional[IgnoreSpec] = None) -> ScanResult:
+    """Verilen yolları tarar.
+
+    ignore verilirse eşleşen bulgular `findings` yerine `suppressed` listesine
+    gider; böylece `--fail-on` eşiğini tetiklemez ama raporda görünür.
+    """
     res = ScanResult()
     seen: set = set()
     for p in paths:
@@ -164,4 +172,6 @@ def scan(paths: Iterable[str], rules: Sequence[Rule] = tuple(RULES),
                 res.findings.extend(scan_file(f, rules))
             except Exception as exc:
                 res.errors.append(f"{f}: {exc}")
+    if ignore:
+        res.findings, res.suppressed = apply_ignore(ignore, res.findings)
     return res
