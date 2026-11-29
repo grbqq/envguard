@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "envguard"
-version = "1.0.0"
+dynamic = ["version"]
 description = "Catch secrets in .env and config files before they reach a commit — with entropy, reasons, masking and a suppression file."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -32,6 +32,9 @@ envguard = "envguard.cli:main"
 [project.urls]
 Homepage = "https://github.com/grbqq/envguard"
 Issues = "https://github.com/grbqq/envguard/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "envguard.__version__" }
 
 [tool.setuptools]
 packages = ["envguard"]

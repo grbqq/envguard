@@ -74,12 +74,15 @@ envguard rules
 ### Çıktı
 
 ```
-[HIGH  ] src/config.py:12  AWS Access Key ID
+[HIGH  ] src/config.py:1  AWS Access Key ID
          neden : AWS erişim anahtarı; hesabınıza tam erişim verebilir
-         değer : AKIA****************7EXA  (entropi 3.68)
+         değer : AKIA************MPLE  (entropi 3.68)
 
-1 bulgu · 234 dosya tarandı · 2 dosya atlandı
+1 bulgu · 5 dosya tarandı · 0 dosya atlandı
 ```
+
+(Gerçek çıktı: beş dosya, bir sahte AWS anahtarı. Değer maskelenmiş — bu AWS
+dokümantasyon örnek anahtarıdır, gerçek bir kimlik bilgisi değil.)
 
 Değerler **her zaman maskelenir** — araç, önlediği sızıntının kendisi olamaz.
 
@@ -161,19 +164,19 @@ susturulduğunu denetlerken kullanışlı).
 
 ## Gerçek dünya testi
 
-7.365 dosyalık bir çalışma alanında çalıştırıldı:
+**11.796 dosyalık** bir çalışma ağacında (bu aracın yaşadığı çalışma alanı),
+test fixture'ları dışlanarak çalıştırıldı:
 
 ```
-41 bulgu · 7.365 dosya tarandı · 0 hata
+[HIGH  ] github-projeler/logmask/README.md:99  AWS Access Key ID
+         değer : AKIA************MPLE  (entropi 3.68)
+
+1 bulgu · 6.794 dosya tarandı · 817 dosya atlandı      (65 saniye)
 ```
 
-Test fixture'ları dışlandığında (`--exclude "*/tests/*" --min-severity high`):
-
-```
-temiz: 6.571 dosya tarandı, sır bulunamadı
-```
-
-Yani sahte sırlar yakalanıyor, gerçek kod yanlış alarm üretmiyor.
+Tek bulgu, başka bir deponun README'sinde birebir alıntılanan **AWS dokümantasyon
+örnek anahtarıdır** (`…EXAMPLE`) — desen eşleşmesi gerçek, sızmış kimlik bilgisi
+değil. Bu tam olarak `.envguardignore` dosyasının var olma sebebidir.
 
 Bu deponun kendisi taranınca (test fixture'ları hariç):
 

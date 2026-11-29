@@ -74,12 +74,15 @@ envguard rules
 ### Output
 
 ```
-[HIGH  ] src/config.py:12  AWS Access Key ID
+[HIGH  ] src/config.py:1  AWS Access Key ID
          neden : AWS erişim anahtarı; hesabınıza tam erişim verebilir
-         değer : AKIA****************7EXA  (entropi 3.68)
+         değer : AKIA************MPLE  (entropi 3.68)
 
-1 bulgu · 234 dosya tarandı · 2 dosya atlandı
+1 bulgu · 5 dosya tarandı · 0 dosya atlandı
 ```
+
+(Real output: five files, one fake AWS key. The value is masked — this is the
+AWS documentation example key, not a credential.)
 
 Values are **always masked** — the tool cannot become the leak it prevents.
 
@@ -162,19 +165,20 @@ silenced).
 
 ## Real-world check
 
-Run over a 7 365-file workspace:
+Run over an **11 796-file** working tree (the workspace this tool lives in),
+excluding test fixtures:
 
 ```
-41 bulgu · 7.365 dosya tarandı · 0 hata
+[HIGH  ] github-projeler/logmask/README.md:99  AWS Access Key ID
+         değer : AKIA************MPLE  (entropi 3.68)
+
+1 bulgu · 6.794 dosya tarandı · 817 dosya atlandı      (65 saniye)
 ```
 
-With test fixtures excluded (`--exclude "*/tests/*" --min-severity high`):
-
-```
-temiz: 6.571 dosya tarandı, sır bulunamadı
-```
-
-Fake secrets are still caught; real code produces no alarms.
+The single hit is the **AWS documentation example key**
+(`…EXAMPLE`), reproduced verbatim in another repository's README — a true
+pattern match, not a leaked credential. That is exactly the case
+`.envguardignore` exists for.
 
 Scanning this repository itself (without the test fixtures):
 

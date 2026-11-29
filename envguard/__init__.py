@@ -7,4 +7,4 @@ yanlış-pozitifle çalışır: her bulguya gerekçe ve maskelenmiş değer veri
 Amaç: pre-commit hook olarak çalışıp sızıntıyı commit'ten ÖNCE durdurmak.
 """
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
